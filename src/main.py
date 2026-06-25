@@ -1,0 +1,129 @@
+import requests
+from bs4 import BeautifulSoup
+from datetime import datetime
+import os
+import sys
+import time
+import psycopg2
+# Добавь эти строки сразу после всех импортов
+#os.chdir(os.path.dirname(sys.executable))
+
+# URL аренды с фильтрами
+URL = "https://krisha.kz/arenda/kvartiry/almaty-bostandykskij/?das[live.rooms][]=1&das[live.rooms][]=2&das[price][to]=300000"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+}
+
+def generate_html(ads):
+    """Генерирует HTML-отчет, принудительно проверяя монтирование диска."""
+    
+    # Целевой путь для Kubernetes (PVC)
+    target_dir = "/data"
+    
+    # Проверяем, является ли путь точкой монтирования
+    if os.path.ismount(target_dir):
+        output_dir = target_dir
+        status = "в PVC (диск подключен)"
+    else:
+        output_dir = "."
+        status = "локально (диск НЕ подключен)"
+    
+    file_path = os.path.join(output_dir, "rent_report.html")
+    
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(f"""
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <title>Квартиры Крыша</title>
+                <style>
+                    body {{ font-family: sans-serif; margin: 20px; }}
+                    .ad {{ border-bottom: 1px solid #ccc; padding: 10px 0; }}
+                    .price {{ font-weight: bold; color: #d32f2f; }}
+                </style>
+            </head>
+            <body>
+                <h1>Квартиры по району (обновлено: {datetime.now().strftime("%H:%M")})</h1>
+                {"".join([f'''
+                <div class="ad">
+                    <a href="{ad['link']}" target="_blank">{ad['title']}</a><br>
+                    <span class="price">{ad['price']} ₸</span> - {ad['subtitle']}
+                </div>''' for ad in ads])}
+            </body>
+            </html>
+            """)
+        print(f"[{status}] Отчет сохранен: {file_path}")
+    except Exception as e:
+        print(f"Ошибка при записи файла: {e}")
+        
+def get_data():
+    try:
+        response = requests.get(URL, headers=HEADERS)
+        soup = BeautifulSoup(response.text, 'html.parser')
+        ads_list = []
+        
+        for card in soup.select('.a-card'):
+            title_tag = card.select_one('.a-card__title')
+            if not title_tag: continue
+            
+            price_tag = card.select_one('.a-card__price')
+            price = price_tag.text.strip().replace('\xa0', ' ').replace(' ', '').replace('₸', '').replace('замесяц', '') if price_tag else "0"
+            
+            ads_list.append({
+                "link": "https://krisha.kz" + title_tag['href'],
+                "title": title_tag.text.strip(),
+                "price": price,
+                "subtitle": card.select_one('.a-card__subtitle').text.strip() if card.select_one('.a-card__subtitle') else ""
+            })
+        return ads_list
+    except Exception as e:
+        print(f"Ошибка: {e}")
+        return []
+    
+def save_to_db(ads):
+    try:
+        # Прямое подключение к сервису Postgres
+        conn = psycopg2.connect(
+            host="postgres-service",
+            database="postgres",
+            user="postgres",
+            password="mysecretpassword" # Тот самый пароль из db.yaml
+        )
+        cur = conn.cursor()
+        
+        for ad in ads:
+            # Твой запрос с учетом новых колонок
+            cur.execute("""
+                INSERT INTO ads (title, price, link, pub_date)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (link) DO NOTHING
+            """, (ad['title'], int(ad['price']), ad['link'], ad['subtitle'])) # используем subtitle как pub_date, пока нет другого
+            
+        conn.commit()
+        cur.close()
+        conn.close()
+        print("Данные успешно улетели в базу!")
+    except Exception as e:
+        print(f"Ошибка при работе с БД: {e}")
+
+if __name__ == "__main__":
+    # Определяем путь к папке вывода
+    output_dir = "/app/output"
+    
+    # Если мы не в K8s (тестируем локально), используем текущую папку
+    if not os.path.exists(output_dir):
+        output_dir = "."
+        
+    print(f"Парсинг запущен. Сохраняю в {output_dir}")
+    
+    while True:
+        data = get_data()
+        if data:
+            generate_html(data) # Убедись, что внутри generate_html путь использует output_dir!
+            save_to_db(data)
+        else:
+            print("Ничего не нашел.")
+        
+        print("Сплю 30 минут...")
+        time.sleep(1800)

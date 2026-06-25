@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: krisha-parser
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: krisha-parser
+  template:
+    metadata:
+      labels:
+        app: krisha-parser
+    spec:
+      containers:
+      - name: krisha-parser
+        image: docker.io/library/krisha-parser:latest
+        imagePullPolicy: IfNotPresent
+        volumeMounts:
+        - name: html-storage
+          mountPath: /data
+      volumes:
+      - name: html-storage
+        persistentVolumeClaim:
+          claimName: html-pvc
