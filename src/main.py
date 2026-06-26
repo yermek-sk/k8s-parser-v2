@@ -83,27 +83,38 @@ def get_data():
     
 def save_to_db(ads):
     try:
-        # Прямое подключение к сервису Postgres
         conn = psycopg2.connect(
             host="postgres-service",
             database="postgres",
             user="postgres",
-            password="mysecretpassword" # Тот самый пароль из db.yaml
+            password="mysecretpassword"
         )
         cur = conn.cursor()
         
+        # 1. Спрашиваем у базы: "Какие колонки у тебя есть?"
+        cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'ads' AND column_name != 'id'")
+        columns = [row[0] for row in cur.fetchall()]
+        
+        # 2. Формируем шаблон запроса автоматически
+        cols_str = ", ".join(columns)
+        placeholders = ", ".join(["%s"] * len(columns))
+        update_str = ", ".join([f"{c} = EXCLUDED.{c}" for c in columns if c != 'link'])
+        
+        query = f"INSERT INTO ads ({cols_str}) VALUES ({placeholders}) ON CONFLICT (link) DO UPDATE SET {update_str}"
+        
+        # 3. Вставляем данные
         for ad in ads:
-            # Твой запрос с учетом новых колонок
-            cur.execute("""
-                INSERT INTO ads (title, price, link, pub_date)
-                VALUES (%s, %s, %s, %s)
-                ON CONFLICT (link) DO NOTHING
-            """, (ad['title'], int(ad['price']), ad['link'], ad['subtitle'])) # используем subtitle как pub_date, пока нет другого
+            # Важно: ключ в словаре 'ad' должен совпадать с именем колонки в БД
+            # Если у тебя в словаре 'subtitle', а в базе 'pub_date', 
+            # просто переименуй его в словаре перед вызовом этой функции
+            values = [ad.get(c) for c in columns]
+            cur.execute(query, values)
             
         conn.commit()
         cur.close()
         conn.close()
-        print("Данные успешно улетели в базу!")
+        print(f"Успешно обработано {len(ads)} объявлений.")
+        
     except Exception as e:
         print(f"Ошибка при работе с БД: {e}")
 
