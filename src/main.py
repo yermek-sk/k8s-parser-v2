@@ -77,6 +77,8 @@ def get_data():
         print(f"Ошибка: {e}")
         return []
     
+from datetime import datetime
+
 def save_to_db(ads):
     try:
         conn = psycopg2.connect(
@@ -87,29 +89,31 @@ def save_to_db(ads):
         )
         cur = conn.cursor()
         
-        # 1. Спрашиваем у базы: "Какие колонки у тебя есть?"
-        cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'ads' AND column_name != 'id'")
-        columns = [row[0] for row in cur.fetchall()]
+        # INSERT: вставляем все поля, кроме created_at (пусть работает DEFAULT).
+        # UPDATE: меняем только то, что реально может измениться. 
+        # Обрати внимание: created_at здесь ВООБЩЕ нет, поэтому он не перезапишется.
+        query = """
+        INSERT INTO ads (title, price, link, address)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (link) 
+        DO UPDATE SET 
+            title = EXCLUDED.title,
+            price = EXCLUDED.price,
+            address = EXCLUDED.address;
+        """
         
-        # 2. Формируем шаблон запроса автоматически
-        cols_str = ", ".join(columns)
-        placeholders = ", ".join(["%s"] * len(columns))
-        update_str = ", ".join([f"{c} = EXCLUDED.{c}" for c in columns if c != 'link'])
-        
-        query = f"INSERT INTO ads ({cols_str}) VALUES ({placeholders}) ON CONFLICT (link) DO UPDATE SET {update_str}"
-        
-        # 3. Вставляем данные
         for ad in ads:
-            # Важно: ключ в словаре 'ad' должен совпадать с именем колонки в БД
-            # Если у тебя в словаре 'subtitle', а в базе 'pub_date', 
-            # просто переименуй его в словаре перед вызовом этой функции
-            values = [ad.get(c) for c in columns]
-            cur.execute(query, values)
+            cur.execute(query, (
+                ad.get('title'),
+                ad.get('price'),
+                ad.get('link'),
+                ad.get('address')
+            ))
             
         conn.commit()
         cur.close()
         conn.close()
-        print(f"Успешно обработано {len(ads)} объявлений.")
+        print(f"Обработано {len(ads)} объявлений.")
         
     except Exception as e:
         print(f"Ошибка при работе с БД: {e}")
