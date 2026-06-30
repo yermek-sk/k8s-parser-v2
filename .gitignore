@@ -12,3 +12,9 @@ __pycache__/
 
 # Логи и временные файлы
 *.log
+data/
+ds/db/data/
+ds/html/data/
+krisha-parser-v3.tar
+krisha.tar
+venv/

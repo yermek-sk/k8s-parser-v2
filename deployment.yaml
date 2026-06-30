@@ -12,13 +12,15 @@ spec:
       labels:
         app: krisha-parser
     spec:
+      securityContext:
+        fsGroup: 1000 # Установит права на группу для всех файлов в томе
       containers:
       - name: krisha-parser
-        image: docker.io/library/krisha-parser:latest
+        image: krisha-parser:v3
         imagePullPolicy: IfNotPresent
         volumeMounts:
         - name: html-storage
-          mountPath: /data
+          mountPath: /data # Это путь ВНУТРИ контейнера
       volumes:
       - name: html-storage
         persistentVolumeClaim:

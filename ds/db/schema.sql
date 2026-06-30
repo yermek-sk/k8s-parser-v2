@@ -1,8 +1,8 @@
--- 1. Создаем таблицу, если ее вообще нет
 CREATE TABLE IF NOT EXISTS ads (
     id SERIAL PRIMARY KEY,
     title TEXT,
-    price INTEGER,
+    price TEXT,
     link TEXT UNIQUE,
-    pub_date TEXT
+    address TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

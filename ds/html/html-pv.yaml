@@ -8,7 +8,7 @@ spec:
   accessModes:
     - ReadWriteOnce
   hostPath:
-    path: /home/yerll/k8s-parser-v2/data/html/data
+    path: /home/yerll/k8s-parser-v2/ds/html/data
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

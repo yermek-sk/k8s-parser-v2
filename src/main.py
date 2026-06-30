@@ -15,22 +15,17 @@ HEADERS = {
 }
 
 def generate_html(ads):
-    """Генерирует HTML-отчет, принудительно проверяя монтирование диска."""
+    """Генерирует HTML-отчет и сохраняет его в примонтированную директорию /data."""
     
-    # Целевой путь для Kubernetes (PVC)
-    target_dir = "/data"
-    
-    # Проверяем, является ли путь точкой монтирования
-    if os.path.ismount(target_dir):
-        output_dir = target_dir
-        status = "в PVC (диск подключен)"
-    else:
-        output_dir = "."
-        status = "локально (диск НЕ подключен)"
-    
+    # Жестко заданный путь, который должен соответствовать volumeMounts в deployment.yaml
+    output_dir = "/data"
     file_path = os.path.join(output_dir, "rent_report.html")
     
     try:
+        # Проверяем, существует ли папка, если нет — создаем (на случай тестов без PVC)
+        if not os.path.exists(output_dir):
+            os.makedirs(output_dir)
+            
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(f"""
             <html>
@@ -47,16 +42,16 @@ def generate_html(ads):
                 <h1>Квартиры по району (обновлено: {datetime.now().strftime("%H:%M")})</h1>
                 {"".join([f'''
                 <div class="ad">
-                    <a href="{ad['link']}" target="_blank">{ad['title']}</a><br>
-                    <span class="price">{ad['price']} ₸</span> - {ad['subtitle']}
+                    <a href="{ad['link']}" target="_blank">{ad.get('title', 'Без названия')}</a><br>
+                    <span class="price">{ad.get('price', '0')} ₸</span> - {ad.get('address', 'Без адреса')}
                 </div>''' for ad in ads])}
             </body>
             </html>
             """)
-        print(f"[{status}] Отчет сохранен: {file_path}")
+        print(f"Отчет успешно сохранен: {file_path}")
     except Exception as e:
-        print(f"Ошибка при записи файла: {e}")
-        
+        print(f"Критическая ошибка при записи файла: {e}")
+
 def get_data():
     try:
         response = requests.get(URL, headers=HEADERS)
@@ -74,7 +69,8 @@ def get_data():
                 "link": "https://krisha.kz" + title_tag['href'],
                 "title": title_tag.text.strip(),
                 "price": price,
-                "subtitle": card.select_one('.a-card__subtitle').text.strip() if card.select_one('.a-card__subtitle') else ""
+                "address": card.select_one('.a-card__subtitle').text.strip() if card.select_one('.a-card__subtitle') else ""
+                #"subtitle": card.select_one('.a-card__subtitle').text.strip() if card.select_one('.a-card__subtitle') else ""
             })
         return ads_list
     except Exception as e:
