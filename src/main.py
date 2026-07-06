@@ -3,6 +3,8 @@ from bs4 import BeautifulSoup
 from datetime import datetime
 import os
 import sys
+sys.stdout.reconfigure(line_buffering=True)
+print("DEBUG: СКРИПТ ЗАПУЩЕН И РАБОТАЕТ", file=sys.stdout, flush=True)
 import time
 import psycopg2
 # Добавь эти строки сразу после всех импортов
@@ -78,6 +80,11 @@ def get_data():
         return []
     
 def save_to_db(ads):
+    print(f"DEBUG: Старт функции save_to_db. Объявлений к записи: {len(ads)}", flush=True)
+    
+    if not ads:
+        return
+
     try:
         conn = psycopg2.connect(
             host="postgres-service",
@@ -87,25 +94,40 @@ def save_to_db(ads):
         )
         cur = conn.cursor()
         
-        # 1. Спрашиваем у базы: "Какие колонки у тебя есть?"
+        # 1. Получаем все колонки кроме id
         cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'ads' AND column_name != 'id'")
-        columns = [row[0] for row in cur.fetchall()]
+        all_columns = [row[0] for row in cur.fetchall()]
         
-        # 2. Формируем шаблон запроса автоматически
-        cols_str = ", ".join(columns)
-        placeholders = ", ".join(["%s"] * len(columns))
-        update_str = ", ".join([f"{c} = EXCLUDED.{c}" for c in columns if c != 'link'])
+        # 2. Разделяем колонки для данных и для времени
+        data_columns = [c for c in all_columns if c != 'created_at']
         
-        query = f"INSERT INTO ads ({cols_str}) VALUES ({placeholders}) ON CONFLICT (link) DO UPDATE SET {update_str}"
+        # 3. Формируем запрос
+        # Вставляем CURRENT_TIMESTAMP прямо в SQL, чтобы не передавать лишний аргумент из Python
+        cols_str = ", ".join(data_columns + ['created_at'])
+        placeholders = ", ".join(["%s"] * len(data_columns) + ['CURRENT_TIMESTAMP'])
         
-        # 3. Вставляем данные
+        # Обновляем все, кроме 'link' и 'created_at'
+        update_str = ", ".join([f"{c} = EXCLUDED.{c}" for c in data_columns if c != 'link'])
+        
+        query = f"""
+            INSERT INTO ads ({cols_str}) 
+            VALUES ({placeholders}) 
+            ON CONFLICT (link) 
+            DO UPDATE SET 
+                {update_str}, 
+                created_at = CURRENT_TIMESTAMP
+        """
+        
+        # 4. Вставка данных
         for ad in ads:
-            # Важно: ключ в словаре 'ad' должен совпадать с именем колонки в БД
-            # Если у тебя в словаре 'subtitle', а в базе 'pub_date', 
-            # просто переименуй его в словаре перед вызовом этой функции
-            values = [ad.get(c) for c in columns]
-            cur.execute(query, values)
-            
+            # Берем только те значения, которые соответствуют data_columns
+            values = [ad.get(c) for c in data_columns]
+            try:
+                cur.execute(query, values)
+            except Exception as inner_e:
+                print(f"DEBUG: ОШИБКА при вставке {ad.get('link')}: {inner_e}")
+                raise
+        
         conn.commit()
         cur.close()
         conn.close()

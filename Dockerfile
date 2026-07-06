@@ -17,4 +17,5 @@ COPY . .
 # Добавляем путь к библиотекам в переменные окружения
 ENV PATH=/root/.local/bin:$PATH
 
-CMD ["python", "src/main.py"]
+RUN ls -R /root/.local/lib/python3.11/site-packages
+CMD ["python", "-u", "src/main.py"]
